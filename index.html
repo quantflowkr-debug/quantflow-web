@@ -27,33 +27,89 @@
   <p class="qf-status" id="qfStatus" role="status" aria-live="polite">제출하신 정보는 상담 접수 및 연락 목적으로만 처리됩니다.</p>
 </form>
 <iframe name="qfSubmitFrame" id="qfSubmitFrame" title="상담 신청 전송 결과" class="qf-hidden-frame"></iframe>
+
 <script>
 (function() {
   const form = document.getElementById('qfLeadForm');
   const button = document.getElementById('qfSubmit');
   const status = document.getElementById('qfStatus');
   const nonceField = document.getElementById('qfNonce');
-  let pendingNonce = '';
-  form.addEventListener('submit', function() {
-    pendingNonce = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(x => x.toString(16).padStart(2,'0')).join('');
-    nonceField.value = pendingNonce;
+
+  let pending = false;
+
+  form.addEventListener('submit', function(event) {
+    if (pending) {
+      event.preventDefault();
+      return;
+    }
+
+    pending = true;
+
+    const nonce = Array.from(
+      crypto.getRandomValues(new Uint8Array(16))
+    ).map(x => x.toString(16).padStart(2, '0')).join('');
+
+    nonceField.value = nonce;
     button.disabled = true;
     button.textContent = '접수 전송 중...';
     status.textContent = '상담 신청을 전송하고 있습니다.';
-  });
-  window.addEventListener('message', function(event) {
-    const data = event.data || {};
-    if (data.type !== 'QF_FORM_RESULT' || data.nonce !== pendingNonce) return;
-    if (data.ok) {
-      form.reset();
-      status.textContent = '상담 신청이 접수되었습니다. 담당자가 확인 후 연락드리겠습니다.';
-      button.textContent = '접수 완료';
-    } else {
-      status.textContent = '접수에 실패했습니다. 잠시 후 다시 시도하거나 관리자에게 문의해 주세요.';
-      button.disabled = false;
-      button.textContent = '다시 신청하기';
+
+    const callback = 'qfCheck_' + nonce;
+    const started = Date.now();
+    let timer;
+    let script;
+    let finished = false;
+
+    function cleanup() {
+      finished = true;
+      clearTimeout(timer);
+      if (script) script.remove();
+      delete window[callback];
     }
+
+    window[callback] = function(data) {
+      if (finished) return;
+
+      if (data && data.success === true &&
+          data.status === 'saved') {
+        cleanup();
+        form.reset();
+        button.textContent = '접수 완료 ✓';
+        button.style.background = '#16865b';
+        button.style.opacity = '1';
+        button.style.cursor = 'default';
+        status.style.color = '#72e5b0';
+        status.textContent =
+          '상담 신청이 접수되었습니다. 담당자가 확인 후 연락드리겠습니다.';
+      }
+    };
+
+    function checkResult() {
+      if (finished) return;
+
+      if (Date.now() - started >= 45000) {
+        cleanup();
+        button.textContent = '접수 확인 필요';
+        button.style.cursor = 'default';
+        status.style.color = '#f5c477';
+        status.textContent =
+          '접수 결과를 확인하지 못했습니다. 중복 신청하지 말고 관리자에게 문의해 주세요.';
+        return;
+      }
+
+      if (script) script.remove();
+
+      script = document.createElement('script');
+      script.src = form.action +
+        '?action=check&nonce=' + nonce +
+        '&callback=' + callback +
+        '&_=' + Date.now();
+
+      document.head.appendChild(script);
+      timer = setTimeout(checkResult, 2500);
+    }
+
+    timer = setTimeout(checkResult, 2500);
   });
 })();
 </script>
-<p style="font-size:12px;color:#91a3bd;margin-top:20px">자동매매는 원금 및 수익을 보장하지 않습니다. 투자 전 거래 위험과 이용 조건을 충분히 확인하세요.</p></section></main><footer><div class="brand">QUANT FLOW</div><p>자동매매 프로그램 이용 안내 · 투자 위험 고지</p><div class="social"><a href="https://www.instagram.com/quantflow.kr/" target="_blank" rel="noopener noreferrer">Instagram ↗</a><a href="https://www.threads.com/@quantflow.kr" target="_blank" rel="noopener noreferrer">Threads ↗</a></div></footer></body></html>
